@@ -31,20 +31,17 @@ import time
 
 import can
 
-from can_to_uart import MAC_CHANNEL, MAC_INTERFACE, LINUX_CHANNEL, LINUX_INTERFACE, WINDOWS_CHANNEL, WINDOWS_INTERFACE, BITRATE
+from can_to_uart import NOTLINUX_CHANNEL, NOTLINUX_INTERFACE, LINUX_CHANNEL, LINUX_INTERFACE, BITRATE, OS
 from frame import FIELDS
 
 UNKNOWN_ID = (0x7F0, False)      # not in FIELDS: should be counted as unknown
-OS = platform.system()
 
 
 def open_bus():
     if OS == "Linux":
         return can.Bus(interface=LINUX_INTERFACE, channel=LINUX_CHANNEL, bitrate=BITRATE)
-    elif OS == "Windows":
-        return can.Bus(interface=WINDOWS_INTERFACE, channel=WINDOWS_CHANNEL, bitrate=BITRATE)
     else:
-        return can.Bus(interface=MAC_INTERFACE, channel=MAC_CHANNEL, bitrate=BITRATE)
+        return can.Bus(interface=NOTLINUX_INTERFACE, channel=NOTLINUX_CHANNEL, bitrate=BITRATE)
 
 
 def run(bus, args):

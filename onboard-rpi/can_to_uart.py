@@ -18,18 +18,15 @@ import serial
 from frame import MAGIC, LAYOUT, FRAME_LEN, BITMAP_LEN, LAYOUT_VER
 
 # ----------------------------------------------------------------- config
-MAC_INTERFACE = "udp_multicast"
-MAC_CHANNEL = "239.0.0.1"
+NOTLINUX_INTERFACE = "udp_multicast"
+NOTLINUX_CHANNEL = "239.0.0.1"
 LINUX_INTERFACE = "socketcan"
 LINUX_CHANNEL = "can0"
-WINDOWS_INTERFACE = "slcan"
-WINDOWS_CHANNEL = "COM4"
 BITRATE = 250000
-UART_DEV = "/dev/ttys004"
 BAUD = 115200 # 460800, mac can't handle this
 SEND_INTERVAL_S = 0.5          # 2 Hz for now
 RCVBUF_BYTES = 1 << 20
-OS = platform.system()
+OS = "Mac"
 
 
 # ----------------------------------------------------------------- setup
@@ -38,18 +35,17 @@ def open_can():
         return can.interface.Bus(interface=LINUX_INTERFACE, 
                                  channel=LINUX_CHANNEL, 
                                  bitrate=BITRATE)
-    elif OS == "Windows":
-        return can.interface.Bus(interface=WINDOWS_INTERFACE, 
-                                         channel=WINDOWS_CHANNEL, 
-                                         bitrate=BITRATE)
     else:
-        return can.interface.Bus(interface=MAC_INTERFACE, 
-                                 channel=MAC_CHANNEL, 
+        return can.interface.Bus(interface=NOTLINUX_INTERFACE, 
+                                 channel=NOTLINUX_CHANNEL, 
                                  bitrate=BITRATE)
 
 
 def open_uart():
-    return serial.Serial(UART_DEV, BAUD, timeout=0, write_timeout=1.0)
+    if OS == "Linux":
+        return serial.Serial("/dev/ttys004", BAUD, timeout=0, write_timeout=1.0)
+    else:
+        return serial.Serial("/tmp/ttyA", BAUD, timeout=0, write_timeout=1.0)
 
 
 # ----------------------------------------------------------------- msg functions
