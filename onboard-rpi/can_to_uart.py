@@ -9,6 +9,7 @@ Tip:  chrt -f 50 python3 can_to_uart.py   if you see RX overruns.
 """
 import binascii
 import can
+import platform
 import struct
 import time
 import serial
@@ -20,12 +21,14 @@ MAC_INTERFACE = "udp_multicast"
 MAC_CHANNEL = "239.0.0.1"
 LINUX_INTERFACE = "socketcan"
 LINUX_CHANNEL = "can0"
+WINDOWS_INTERFACE = "slcan"
+WINDOWS_CHANNEL = "COM4"
 BITRATE = 250000
 UART_DEV = "/dev/serial0"
 BAUD = 115200 # 460800, mac can't handle this
 SEND_INTERVAL_S = 0.5          # 2 Hz for now
 RCVBUF_BYTES = 1 << 20
-OS = "Linux"
+OS = platform.system()
 
 
 # ----------------------------------------------------------------- setup
@@ -34,7 +37,11 @@ def open_can():
         return can.interface.Bus(interface=LINUX_INTERFACE, 
                                  channel=LINUX_CHANNEL, 
                                  bitrate=BITRATE)
-    else: # "Mac"
+    elif OS == "Windows":
+        return can.interface.Bus(interface=WINDOWS_INTERFACE, 
+                                         channel=WINDOWS_CHANNEL, 
+                                         bitrate=BITRATE)
+    else:
         return can.interface.Bus(interface=MAC_INTERFACE, 
                                  channel=MAC_CHANNEL, 
                                  bitrate=BITRATE)
