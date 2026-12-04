@@ -118,11 +118,11 @@ async function updateTable(mode) {
     }
 }
 
-const WHEEL_RADIUS_M = 20.5 / 2; 
+const WHEEL_RADIUS_M = (20.5 * 0.0254) / 2;   // 20.5 in diameter -> radius in meters
 const GEAR_RATIO = 3.8;
 
 async function updateSpeed() {
-    const response = await fetch('/get_dp/1');
+    const response = await fetch('/get_dp/1651');
     if (!response.ok) return;
     const reading = await response.json();
     if (reading.error) return;

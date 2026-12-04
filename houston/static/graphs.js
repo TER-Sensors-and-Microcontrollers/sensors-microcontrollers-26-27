@@ -57,44 +57,146 @@ function trimGraph(g) {
 }
 
 
-async function updateGraph(sid, g)
-{   
-    try{
+/*
+
+    sensorFor
+
+    Returns the sensor ID currently shown on a graph.
+*/
+
+function sensorFor(g) {
+    if (g == g1) return selectedValue1;
+    if (g == g2) return selectedValue2;
+    return selectedValue3;
+}
+
+/*
+    addReadings
+
+    Adds a batch of readings (oldest first) to a graph, moves its bookmark,
+    trims it, redraws once, and saves it. Used for both pushed readings
+    and readings loaded through /get_since.
+*/
+function addReadings(g, rows) {
+    for (const r of rows) {
+        g.data.labels.push((r.timestamp - (start / 1000)).toFixed(2));
+        g.data.datasets[0].data.push(r.data);
+    }
+    lastId[g.canvas.id] = rows[rows.length - 1].reading_id;
+    sessionStorage.setItem("lastId", JSON.stringify(lastId));
+    trimGraph(g);
+
+    g.options.title.text = rows[0].name + " (" + rows[0].unit + ") Over Time";
+    g.update(0);                         // one redraw for the whole batch, no animation
+
+    saveToSessionStorage(g.canvas.id, {
+        labels: g.data.labels,
+        datasets: g.data.datasets.map(ds => ({
+            backgroundColor: ds.backgroundColor,
+            borderColor: ds.borderColor,
+            data: ds.data
+        }))
+    });
+}
+
+/*
+    updateGraph
+
+    Asks /get_since for every reading since this graph's bookmark and adds them.
+    No longer runs on a timer: it's used to load a graph when the page opens,
+    when a new sensor is picked, and to catch up after a reconnect.
+*/
+async function updateGraph(sid, g) {
+    try {
         const since = lastId[g.canvas.id] || 0;
-        const response = await fetch('/get_since/' + sid + '/' + since);
+        const response = await fetch('get_since/' + sid + '/' + since);
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
 
-        const rows = await response.json();
-        if (rows.length === 0) return;      // nothing new: draw nothing, no repeated point
+        let rows = await response.json();
 
-        for (const r of rows) {
-            g.data.labels.push((r.timestamp - (start / 1000)).toFixed(2));
-            g.data.datasets[0].data.push(r.data);
-        }
-        lastId[g.canvas.id] = rows[rows.length - 1].reading_id;
-        sessionStorage.setItem("lastId", JSON.stringify(lastId));
-        trimGraph(g);
+        // ignore the answer if the graph switched sensors while we were waiting
+        if (sid != sensorFor(g)) return;
 
-        g.options.title.text = rows[0].name + " (" + rows[0].unit + ") Over Time";
-        g.update(0);                         // one redraw for the whole batch, no animation
+        // keep only readings newer than the bookmark (pushes may have moved it)
+        rows = rows.filter(r => r.reading_id > (lastId[g.canvas.id] || 0));
+        if (rows.length === 0) return;
 
-        saveToSessionStorage(g.canvas.id, {
-            labels: g.data.labels,
-            datasets: g.data.datasets.map(ds => ({
-                backgroundColor: ds.backgroundColor,
-                borderColor: ds.borderColor,
-                data: ds.data
-            }))
-        });
+        addReadings(g, rows);
     }
     catch (error) {
         console.error("Error fetching or parsing data:", error);
     }
 }
-        
 
+// --- Live updates over the WebSocket ---
+
+// how many /get_since loads are in progress for each graph
+const loading = { graph1: 0, graph2: 0, graph3: 0 };
+
+// pushed readings that arrived while a graph was loading; added once it finishes
+let waiting = { graph1: [], graph2: [], graph3: [] };
+
+/*
+    catchUp
+
+    Loads a graph's readings through /get_since. While it runs, pushed readings
+    for that graph are held in `waiting`, then added afterwards, so readings are
+    never drawn out of order or skipped.
+*/
+async function catchUp(g) {
+    const id = g.canvas.id;
+    loading[id]++;
+    await updateGraph(sensorFor(g), g);
+    loading[id]--;
+
+    if (loading[id] === 0 && waiting[id].length > 0) {
+        const held = waiting[id].filter(r => r.reading_id > (lastId[id] || 0));
+        waiting[id] = [];
+        if (held.length > 0) addReadings(g, held);
+    }
+}
+
+/*
+    switchSensor
+
+    Called when a dropdown picks a new sensor for a graph: clears it,
+    resets its bookmark, and loads the new sensor's latest readings.
+*/
+function switchSensor(g) {
+    clearGraph(g);
+    lastid[g.canvas.id] = 0;
+    sessionStorage.setItem("lastId", JSON.stringify(lastId));
+    waiting[g.canvas.id] = [];
+    catchUp(g);
+}
+
+// Flask pushes every new reading (all sensors) about 5 times a second.
+// Each graph keeps only its own sensor's readings that are newer than its bookmark.
+socket.on('new_readings', function(rows) {
+    for (const g of [g1, g2, g3]) {
+        const id = g.canvas.id;
+        const sid = sensorFor(g);
+        const mine = rows.filter(r => r.sensor_id == sid);
+        if (mine.length === 0) continue;
+
+        if (loading[id] > 0) {
+            waiting[id].push(...mine);      // graph is loading: hold these for now
+            continue;
+        }
+
+        const fresh = mine.filter(r => r.reading_id > (lastId[id] || 0));
+        if (fresh.length > 0) addReadings(g, fresh);
+    }
+});
+
+// on connect (and after any reconnect), fill in anything missed while disconnected
+socket.on('connect', function() {
+    catchUp(g1);
+    catchUp(g2);
+    catchUp(g3);
+});
 
 async function clearGraph(g) {
     g.data.labels = [];
@@ -217,9 +319,8 @@ const scatter = new Chart("scatter", {
     var dropdown = document.getElementById('g1');
                 dropdown.addEventListener('change', function() 
                 {
-                    clearGraph(g1);
                     selectedValue1 = dropdown.value;
-                    get_new_data(selectedValue1, g1);
+                    switchSensor(g1);
                 });
  });
 
@@ -227,9 +328,8 @@ const scatter = new Chart("scatter", {
     var dropdown = document.getElementById('g2');
                 dropdown.addEventListener('change', function() 
                 {
-                    clearGraph(g2);
-                    selectedValue2 = dropdown.value;
-                    get_new_data(selectedValue2, g2);
+                    selectedValue1 = dropdown.value;
+                    switchSensor(g2);
                 });
  });
 
@@ -237,9 +337,8 @@ const scatter = new Chart("scatter", {
     var dropdown = document.getElementById('g3');
                 dropdown.addEventListener('change', function() 
                 {
-                    clearGraph(g3);
-                    selectedValue3 = dropdown.value;
-                    get_new_data(selectedValue3, g3);
+                    selectedValue1 = dropdown.value;
+                    switchSensor(g3);
                 });
  });
 
@@ -330,9 +429,12 @@ async function updateScatter() {
 
 
  }
+// load the graphs once when the page opens; after that, new readings arrive by push
+catchUp(g1);
+catchUp(g2);
+catchUp(g3);
+
+// the scatter plot still asks for its pairs on a timer
 setInterval(() => {
-    updateGraph(selectedValue1, g1);
-    updateGraph(selectedValue2, g2);
-    updateGraph(selectedValue3, g3);
     updateScatter();
 }, 500);

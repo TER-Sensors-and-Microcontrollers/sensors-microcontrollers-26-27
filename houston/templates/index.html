@@ -11,10 +11,6 @@
         <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
         <script>
         var socket = io.connect('http://' + document.domain + ':' + location.port);
-
-        // Waits to receive 'update_data' from socket's emit function in app.py
-        // Once it receives it, it runs the function.
-        // The parseFloat and toFixed(2) ensure that the data read is a float up to 2 decimal places.
         socket.on('update_data', function(data) {
             
             // Does nothing as of now

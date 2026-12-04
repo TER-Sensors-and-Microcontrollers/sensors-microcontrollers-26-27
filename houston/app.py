@@ -480,6 +480,58 @@ def get_sd_data(sensor_id):
     conn.close()
     return jsonify([dict(r) for r in rows])
 
+
+"""
+LIVE PUSH (WEBSOCKETS)
+"""
+
+# the background task that sends data to every open dashboard (None until started)
+push_thread = None
+push_thread_lock = threading.Lock()
+
+# how often (in seconds) to check the database for new readings to push
+PUSH_INTERVAL = 0.2
+
+# push_new_readings
+#
+# Runs in the background. Every PUSH_INTERVAL seconds, checks the database for
+# readings newer than the last one it sent, and pushes them to every connected
+# browser as one batch, as a 'new_readings' message.
+def push_new_readings():
+    conn = sqlite3.connect(DATABASE)
+    conn.row_factory = sqlite3.Row
+
+    # start from the newest reading that exists right now, so only NEW readings
+    # get pushed (older ones are loaded through /get_since when a graph opens)
+    newest = conn.execute("SELECT MAX(reading_id) FROM sensor_readings").fetchone()[0]
+    last_sent = newest or 0
+
+    while True:
+        try:
+            rows = conn.execute(
+                "SELECT * FROM sensor_readings WHERE reading_id > ? "
+                "ORDER BY reading_id LIMIT 2000",
+                (last_sent,)).fetchall()
+        except sqlite3.OperationalError:
+            rows = []    # database busy for a moment: just try again next time
+
+        if rows:
+            last_sent = rows[-1]["reading_id"]
+            socketio.emit('new_readings', [dict(r) for r in rows])
+
+        socketio.sleep(PUSH_INTERVAL)
+
+
+@socketio.on('connect')
+def on_connect():
+    global push_thread
+    with push_thread_lock:
+        if push_thread is None:
+            push_thread = socketio.start_background_task(push_new_readings)
+
+
+
+
 """
 DATABASE INITIALIZATION
 """
